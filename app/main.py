@@ -1,0 +1,56 @@
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+import pymupdf
+from fastapi import FastAPI, HTTPException, UploadFile
+from pydantic import ValidationError
+
+from app.schemas import Invoice
+from app.services.field_extractor import extract_invoice
+from app.services.pdf_reader import read_pdf_text
+
+
+app = FastAPI(title="AI Invoice Automation")
+
+MAX_PDF_BYTES = 5 * 1024 * 1024
+
+
+@app.post("/invoices/extract", response_model=Invoice)
+def upload_invoice(file: UploadFile) -> Invoice:
+    if file.content_type != "application/pdf":
+        raise HTTPException(status_code=415, detail="Upload a PDF file.")
+
+    contents = file.file.read(MAX_PDF_BYTES + 1)
+    if len(contents) > MAX_PDF_BYTES:
+        raise HTTPException(status_code=413, detail="The PDF exceeds the 5 MiB limit.")
+
+    try:
+        with TemporaryDirectory() as directory:
+            pdf_path = Path(directory) / "invoice.pdf"
+            pdf_path.write_bytes(contents)
+            text = read_pdf_text(pdf_path)
+    except (pymupdf.FileDataError, ValueError) as error:
+        raise HTTPException(
+            status_code=400,
+            detail="The uploaded PDF could not be read.",
+        ) from error
+
+    if not text:
+        raise HTTPException(
+            status_code=422,
+            detail="The PDF contains no embedded text. It may require OCR.",
+        )
+
+    try:
+        return extract_invoice(text)
+    except ValidationError as error:
+        issues = [
+            {
+                "field": ".".join(str(part) for part in issue["loc"]) or "invoice",
+                "message": issue["msg"],
+            }
+            for issue in error.errors()
+        ]
+        raise HTTPException(status_code=422, detail=issues) from error
+    except ValueError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
