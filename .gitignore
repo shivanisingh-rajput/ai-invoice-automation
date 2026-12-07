@@ -5,3 +5,4 @@ __pycache__/
 .env
 *.pdf
 '@ | Set-Content -Path .gitignore -Encoding ascii
+/invoices.db*/invoices.db*

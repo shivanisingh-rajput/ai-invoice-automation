@@ -9,11 +9,25 @@ from app.schemas import Invoice
 from app.services.field_extractor import extract_invoice
 from app.services.pdf_reader import read_pdf_text
 
+from contextlib import asynccontextmanager
+from fastapi.responses import FileResponse
+from app.database import initialize_database, save_invoice
 
-app = FastAPI(title="AI Invoice Automation")
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    initialize_database()
+    yield
 
+
+app = FastAPI(title="AI Invoice Automation", lifespan=lifespan)
+
+HOME_PAGE = Path(__file__).resolve().parent / "web" / "index.html"
+
+
+@app.get("/", include_in_schema=False)
+def home():
+    return FileResponse(HOME_PAGE, media_type="text/html")
 MAX_PDF_BYTES = 5 * 1024 * 1024
-
 
 @app.post("/invoices/extract", response_model=Invoice)
 def upload_invoice(file: UploadFile) -> Invoice:
@@ -21,6 +35,10 @@ def upload_invoice(file: UploadFile) -> Invoice:
         raise HTTPException(status_code=415, detail="Upload a PDF file.")
 
     contents = file.file.read(MAX_PDF_BYTES + 1)
+
+    if not contents:
+        raise HTTPException(status_code=400, detail="The uploaded PDF is empty.")
+
     if len(contents) > MAX_PDF_BYTES:
         raise HTTPException(status_code=413, detail="The PDF exceeds the 5 MiB limit.")
 
@@ -32,17 +50,17 @@ def upload_invoice(file: UploadFile) -> Invoice:
     except (pymupdf.FileDataError, ValueError) as error:
         raise HTTPException(
             status_code=400,
-            detail="The uploaded PDF could not be read.",
+            detail="The PDF could not be read. Try uploading a fresh copy.",
         ) from error
 
     if not text:
         raise HTTPException(
             status_code=422,
-            detail="The PDF contains no embedded text. It may require OCR.",
+            detail="No text could be extracted. Try a text-based PDF or a fresh copy.",
         )
 
     try:
-        return extract_invoice(text)
+        invoice = extract_invoice(text)
     except ValidationError as error:
         issues = [
             {
@@ -54,3 +72,11 @@ def upload_invoice(file: UploadFile) -> Invoice:
         raise HTTPException(status_code=422, detail=issues) from error
     except ValueError as error:
         raise HTTPException(status_code=422, detail=str(error)) from error
+
+    if not save_invoice(invoice):
+        raise HTTPException(
+            status_code=409,
+            detail="An invoice with this vendor and invoice number already exists.",
+        )
+
+    return invoice
