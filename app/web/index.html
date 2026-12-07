@@ -117,6 +117,24 @@
     dd { margin: 0.2rem 0 0; font-weight: 650; overflow-wrap: anywhere; }
     .total { grid-column: 1 / -1; background: #e5edff; }
     .total dd { font-size: 1.35rem; }
+    .review-item {
+  padding: 1rem 0;
+  border-top: 1px solid #dbe4f3;
+}
+
+.review-item h3 {
+  margin: 0 0 0.25rem;
+  font-size: 1rem;
+  overflow-wrap: anywhere;
+}
+
+.review-item p {
+  margin: 0 0 0.75rem;
+  color: #4d5c76;
+  overflow-wrap: anywhere;
+}
+
+#review-status:empty { margin: 0; }
   </style>
 </head>
 
@@ -148,6 +166,11 @@
       <h2 id="result-heading">Invoice details</h2>
       <dl id="invoice-details"></dl>
     </section>
+    <section class="card" aria-labelledby="review-heading">
+  <h2 id="review-heading">Pending review</h2>
+  <p id="review-status" role="status"></p>
+  <div id="review-list"></div>
+</section>
   </main>
 
   <script>
@@ -240,6 +263,7 @@
 
         showInvoice(data);
         showStatus("Invoice validated successfully.", "success");
+        await loadReviewQueue();
       } catch {
         showStatus("Could not process the upload. Check the server and try again.", "error");
       } finally {
@@ -247,6 +271,76 @@
         fileInput.disabled = false;
       }
     });
+    const reviewList = document.querySelector("#review-list");
+const reviewStatus = document.querySelector("#review-status");
+
+async function loadReviewQueue() {
+  try {
+    const response = await fetch("/invoices/pending");
+    if (!response.ok) {
+      throw new Error("Could not load the review queue.");
+    }
+
+    const records = await response.json();
+    reviewList.replaceChildren();
+
+    if (records.length === 0) {
+      reviewList.textContent = "No invoices are waiting for review.";
+      return;
+    }
+
+    for (const { id, invoice } of records) {
+      const row = document.createElement("article");
+      row.className = "review-item";
+
+      const title = document.createElement("h3");
+      title.textContent = `${invoice.vendor} · ${invoice.invoice_number}`;
+
+      const summary = document.createElement("p");
+      summary.textContent =
+        `${invoice.invoice_date} · ${invoice.currency} · ` +
+        `Subtotal ${invoice.subtotal} · Tax ${invoice.tax} · Total ${invoice.total}`;
+
+      const button = document.createElement("button");
+      button.type = "button";
+      button.textContent = "Approve";
+      button.setAttribute("aria-label", `Approve invoice ${invoice.invoice_number}`);
+      button.addEventListener("click", () => approveFromQueue(id, button));
+
+      row.append(title, summary, button);
+      reviewList.append(row);
+    }
+  } catch {
+    reviewList.textContent = "Could not load the review queue. Refresh to try again.";
+  }
+}
+
+async function approveFromQueue(id, button) {
+  button.disabled = true;
+  reviewStatus.textContent = "Approving invoice…";
+
+  try {
+    const response = await fetch(`/invoices/${id}/approve`, { method: "POST" });
+
+    if (response.status === 409) {
+      reviewStatus.textContent = "This invoice is no longer in the review queue.";
+      await loadReviewQueue();
+      return;
+    }
+
+    if (!response.ok) {
+      throw new Error("Approval failed.");
+    }
+
+    reviewStatus.textContent = "Invoice approved.";
+    await loadReviewQueue();
+  } catch {
+    reviewStatus.textContent = "Could not approve the invoice. Try again.";
+    button.disabled = false;
+  }
+}
+
+loadReviewQueue();
   </script>
 </body>
 </html>

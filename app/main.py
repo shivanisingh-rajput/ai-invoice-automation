@@ -11,7 +11,13 @@ from app.services.pdf_reader import read_pdf_text
 
 from contextlib import asynccontextmanager
 from fastapi.responses import FileResponse
-from app.database import initialize_database, save_invoice
+from app.database import (
+    PendingInvoice,
+    approve_invoice,
+    initialize_database,
+    list_pending_invoices,
+    save_invoice,
+)
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
@@ -80,3 +86,18 @@ def upload_invoice(file: UploadFile) -> Invoice:
         )
 
     return invoice
+
+@app.get("/invoices/pending")
+def pending_invoices() -> list[PendingInvoice]:
+    return list_pending_invoices()
+
+
+@app.post("/invoices/{invoice_id}/approve")
+def approve_pending_invoice(invoice_id: int) -> dict[str, str]:
+    if not approve_invoice(invoice_id):
+        raise HTTPException(
+            status_code=409,
+            detail="This invoice is no longer in the review queue.",
+        )
+
+    return {"status": "approved"}
