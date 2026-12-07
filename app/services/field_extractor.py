@@ -9,7 +9,10 @@ from app.services.pdf_reader import read_pdf_text
 
 LABEL_TO_FIELD = {
     "vendor": "vendor",
+    "supplier": "vendor",
     "invoice number": "invoice_number",
+    "invoice no": "invoice_number",
+    "invoice no.": "invoice_number",
     "invoice date": "invoice_date",
     "currency": "currency",
     "subtotal": "subtotal",
