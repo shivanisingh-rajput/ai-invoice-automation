@@ -1,2 +1,5 @@
 PyMuPDF==1.26.6
 pydantic>=2,<3
+fastapi
+uvicorn
+python-multipartgroq
