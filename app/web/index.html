@@ -146,6 +146,11 @@
     </header>
 
     <form id="upload-form" class="card">
+        <label for="use-groq">
+  <input id="use-groq" name="use_groq" type="checkbox" value="true">
+  Use Groq if required fields are missing
+</label>
+<small>When used, this sends the extracted invoice text to Groq.</small>
       <label for="invoice-file">Invoice PDF</label>
       <small id="file-hint">Choose a text-based PDF up to 5 MiB.</small>
 
